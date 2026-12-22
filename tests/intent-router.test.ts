@@ -23,4 +23,19 @@ describe('deterministic conversation router', () => {
   it('recognizes explicit shelf kit searches', () => expect(routeIntent('Find a kit for shelf repair')).toEqual({ type: 'find', project: 'shelf-repair' }));
   it('keeps the discussed project for a follow-up', () => expect(routeIntent('Find me a kit', 'shelf-repair')).toEqual({ type: 'find', project: 'shelf-repair' }));
   it('lets an explicit project replace the discussed project', () => expect(routeIntent('Find a planter box kit', 'shelf-repair')).toEqual({ type: 'find', project: 'planter-box' }));
+  it.each([
+    "Don't book it", 'Don’t book it', 'Do not confirm the kit yet', 'Never mind, do not reserve this bundle', 'I am not ready to commit',
+    "Don't cancel my booking", 'Please do not release the kit', "Don't reset the demo", "I don't want the first kit, don't choose it",
+    "Don't pick the second one", 'The drill is not broken', "The clamps aren't late",
+  ])('does not act on a negated request: %s', (text) => expect(routeIntent(text)).toEqual({ type: 'unknown' }));
+  it.each([
+    ["I can't make it, cancel my booking", { type: 'release' }],
+    ["I don't need it anymore. Release the kit", { type: 'release' }],
+    ['No, book it', { type: 'commit' }],
+    ["Why not? Book it", { type: 'commit' }],
+    ["Don't pick the first one, choose the second one", { type: 'choose', index: 1 }],
+    ["The drill does not work, it's broken", { type: 'issue', target: 'drill', kind: 'broken' }],
+    ["I don't know what I booked, show my booking", { type: 'booking' }],
+    ["I don't have tools, what do I need for my planter box?", { type: 'requirements', project: 'planter-box' }],
+  ])('still acts on the part that is not negated: %s', (text, intent) => expect(routeIntent(String(text))).toEqual(intent));
 });
