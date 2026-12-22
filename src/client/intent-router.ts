@@ -10,9 +10,21 @@ export type Intent =
   | { type: 'reset' }
   | { type: 'unknown' };
 
+/** An action or report word shortly after a negation: "dont book", "do not want to cancel", "is not broken". */
+const NEGATED = /\b(?:dont|do not|not|never|wont|cant|cannot|isnt|arent|wasnt|didnt)\s+(?:\w+\s+){0,3}?(?:reset|restart|cancel|release|choose|select|hold|take|pick|book|commit|confirm|reserve|broken|broke|damaged|late|overdue)\b/;
+
+/** Drops the clauses that say what not to do, so "I can't make it, cancel my booking" still cancels. */
+function withoutNegatedClauses(input: string): string {
+  return input.split(/[,.;:!?\n]+|\bbut\b/i).filter((clause) => !NEGATED.test(words(clause))).join(' ');
+}
+
+function words(input: string): string {
+  return input.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 /** A deliberately small, local router. It never sends the conversation to an AI service. */
 export function routeIntent(input: string, currentProject: ProjectIntent = 'planter-box'): Intent {
-  const text = input.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const text = words(withoutNegatedClauses(input));
   if (!text) return { type: 'unknown' };
   if (/\b(reset|restart)\b.*\b(demo|scenario)\b/.test(text)) return { type: 'reset' };
   if (/\b(cancel|release)\b.*\b(booking|reservation|kit|bundle|everything)\b/.test(text)) return { type: 'release' };
