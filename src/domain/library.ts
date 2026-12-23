@@ -182,7 +182,8 @@ export function releaseBundle(input: LibraryState, bookingId: string): ReleaseRe
 
 export function reportIssue(input: LibraryState, bookingId: string, itemId: string, kind: 'broken' | 'late'): IssueResult {
   const state = expireHolds(input); const booking = state.bookings.find(value => value.id === bookingId && value.status === 'booked');
-  if (!booking || !booking.bundle.itemIds.includes(itemId)) return { state, ok: false, message: 'That item is not part of the active booking.' };
+  if (!booking) return { state, ok: false, message: 'No active booking has this ID. Read the exact booking ID with get_booking.' };
+  if (!booking.bundle.itemIds.includes(itemId)) return { state, ok: false, message: `That item is not part of the active booking. Use one of: ${booking.bundle.itemIds.join(', ')}.` };
   const affected = state.catalog.find(value => value.id === itemId)!; affected.condition = kind;
   // A booking contains item snapshots; keep the reported condition truthful
   // even when there is no compatible spare to swap into this booking.
