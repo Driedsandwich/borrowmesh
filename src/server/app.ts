@@ -18,7 +18,10 @@ export function localDataPath(filePath = 'data/library.json') {
   return path;
 }
 function result(data: { message: string; [key: string]: unknown }): CallToolResult {
-  return { content: [{ type: 'text', text: data.message }], structuredContent: data };
+  // Clients that show only text content to the model need the IDs too; the full state stays in get_library_state.
+  const { message, state, ...details } = data;
+  const readable = data.kind === 'state' ? { state } : details;
+  return { content: [{ type: 'text', text: message }, { type: 'text', text: JSON.stringify(readable) }], structuredContent: data };
 }
 function failure(error: unknown): CallToolResult {
   return { isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : 'The operation failed.' }] };
@@ -75,8 +78,8 @@ export async function createApplication(options: { dataFile?: string; clock?: Cl
       description: 'Read the fictional catalog, project requirements, availability, holds, bookings and waitlist.', inputSchema: {}, annotations: { readOnlyHint: true },
     }, async () => result({ kind: 'state', message: 'Maple Lane Tool Library: all data is fictional.', state: store.snapshot() }));
     server.registerTool('find_compatible_kit', {
-      description: 'Find up to three complete compatible kits and explain substitutions. Times use HH:mm on a 30-minute grid.',
-      inputSchema: { project: z.string().min(1), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), start: z.string().regex(/^\d{2}:\d{2}$/), end: z.string().regex(/^\d{2}:\d{2}$/) },
+      description: 'Find up to three complete compatible kits and explain substitutions. project is planter-box or shelf-repair. Times use 24-hour HH:mm; bench slots start on a 30-minute grid. Returns the bundle IDs that hold_resources needs.',
+      inputSchema: { project: z.string().min(1), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD, for example 2026-10-24.'), start: z.string().regex(/^\d{2}:\d{2}$/, 'Use 24-hour HH:mm, for example 13:00.'), end: z.string().regex(/^\d{2}:\d{2}$/, 'Use 24-hour HH:mm, for example 17:00.') },
       annotations: { readOnlyHint: true },
     }, async input => {
       try { return await mutate(async () => {
@@ -130,7 +133,7 @@ export async function createApplication(options: { dataFile?: string; clock?: Cl
       }); } catch (error) { return failure(error); }
     });
     server.registerTool('report_issue', {
-      description: 'Report a broken or late item. Replace only that item with a compatible available substitute; preserve the rest of the booking.',
+      description: 'Report a broken or late item. Replace only that item with a compatible available substitute; preserve the rest of the booking. bookingId is the exact ID from get_booking ("mine" is not accepted here); itemId is one of its item IDs.',
       inputSchema: { bookingId: z.string().min(1), itemId: z.string().min(1), kind: z.enum(['broken', 'late']) }, annotations: { readOnlyHint: false, destructiveHint: false },
     }, async ({ bookingId, itemId, kind }) => {
       try { return await mutate(async () => {
@@ -140,11 +143,11 @@ export async function createApplication(options: { dataFile?: string; clock?: Cl
       }); } catch (error) { return failure(error); }
     });
     server.registerTool('get_booking', {
-      description: 'Read a saved booking by ID or mine (the fictional borrower Priya).', inputSchema: { bookingId: z.string().default('mine') }, annotations: { readOnlyHint: true },
+      description: 'Read a saved booking by ID or mine (the fictional borrower Priya).', inputSchema: z.object({ bookingId: z.string().default('mine') }).strict(), annotations: { readOnlyHint: true },
     }, async ({ bookingId }) => {
       const state = store.snapshot();
       const booking = state.bookings.find(entry => bookingId === 'mine' ? entry.borrowerId === 'priya' && entry.status === 'booked' : entry.id === bookingId);
-      return result({ kind: 'booking', message: booking ? 'Here is your saved booking.' : 'No active booking was found for Priya.', booking, state });
+      return result({ kind: 'booking', message: booking ? 'Here is your saved booking.' : bookingId === 'mine' ? 'No active booking was found for Priya.' : 'No booking has this ID. Use "mine" for Priya\'s active booking.', booking, state });
     });
     server.registerTool('reset_demo', {
       description: 'Reset all fictional catalog data, holds, bookings and waitlist to the canonical Saturday scenario.', inputSchema: {}, annotations: { readOnlyHint: false, destructiveHint: true },

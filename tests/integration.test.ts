@@ -201,6 +201,11 @@ describe('real MCP over Streamable HTTP', () => {
     expect(released.waitlistServed.some(booking => booking.borrowerId === 'jonas')).toBe(true);
     expect(released.state.holds.filter(entry => entry.status === 'active')).toHaveLength(0);
     expect((await second.call<{ booking?: Booking }>('get_booking', { bookingId: 'mine' })).booking).toBeUndefined();
+    // Text-only clients need the IDs, and a misspelled argument must not read the default booking.
+    const kits = await second.client.callTool({ name: 'find_compatible_kit', arguments: { ...request } });
+    const bundles = (kits.structuredContent as unknown as FindResult).bundles;
+    for (const bundle of bundles) expect(JSON.stringify(kits.content)).toContain(bundle.id);
+    expect((await second.client.callTool({ name: 'get_booking', arguments: { booking: 'mine' } })).isError).toBe(true);
     const reset = await second.call<{ state: LibraryState }>('reset_demo');
     expect(reset.state.bookings).toEqual([]);
     expect(reset.state.waitlist[0].status).toBe('waiting');
