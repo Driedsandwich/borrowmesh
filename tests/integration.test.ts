@@ -306,3 +306,20 @@ describe('real MCP over Streamable HTTP', () => {
     expect(() => localDataPath('../outside.json')).toThrow(/inside/);
   });
 });
+
+it('refuses misspelled, missing and impossible arguments, and marks answers as sample data', async () => {
+  const { client } = await connect();
+  const window = { project: 'planter-box', start: '13:00', end: '17:00' };
+  for (const [name, args, message] of [
+    ['get_booking', { id: 'booking-zzz' }, /"id"[^]*bookingId \(optional\)/],
+    ['find_compatible_kit', { ...window, date: '2026-02-30' }, /real calendar date/],
+    ['find_compatible_kit', window, /date \(required\)/],
+    ['release_bundle', { booking_id: 'x' }, /"booking_id"[^]*bookingId \(required\)/],
+    ['reset_demo', { confirm: true }, /takes no arguments/],
+  ] as const) {
+    const result = await client.callTool({ name, arguments: args });
+    expect(result.isError, name).toBe(true);
+    expect(JSON.stringify(result.content).replaceAll('\\"', '"')).toMatch(message);
+  }
+  expect(JSON.stringify((await client.callTool({ name: 'get_booking' })).content)).toContain('Sample data');
+});
