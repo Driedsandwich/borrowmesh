@@ -122,7 +122,9 @@ export function findCompatibleKits(input: LibraryState, request: KitRequest): Fi
       const end = start + duration;
       const returnAt = Math.min(end + 30, minutes(request.end));
       const changes = [drillId === 'drill-corded' ? 'a corded drill that needs the outlet bench' : '', sawId === 'saw-hand' ? 'a manual hand saw instead of the circular saw' : ''].filter(Boolean);
-      const bundle: Bundle = { id: `kit-${project}-${request.date}-${drillId}-${sawId ?? 'none'}-${clampId}-${start}`, project, borrowerId: state.currentBorrowerId, name: kitName(items), itemIds: ids, items: clone(items), substitutions, bench: { ...state.bench, date: request.date, start: time(start), end: time(end) }, returnDeadline: stamp(request.date, time(returnAt)), requiresConsent: changes.length > 0, ...(changes.length ? { consentReason: `This bundle uses ${changes.join(' and ')}. Accept?` } : {}), score: [substitutions.length, start, returnAt - start], request: normalized };
+      // The search window determines the return deadline and the window used to re-plan.
+      const id = `kit-${project}-${request.date}-${drillId}-${sawId ?? 'none'}-${clampId}-${start}-${request.start}-${request.end}`;
+      const bundle: Bundle = { id, project, borrowerId: state.currentBorrowerId, name: kitName(items), itemIds: ids, items: clone(items), substitutions, bench: { ...state.bench, date: request.date, start: time(start), end: time(end) }, returnDeadline: stamp(request.date, time(returnAt)), requiresConsent: changes.length > 0, ...(changes.length ? { consentReason: `This bundle uses ${changes.join(' and ')}. Accept?` } : {}), score: [substitutions.length, start, returnAt - start], request: normalized };
       if (!conflictsFor(state, bundle).length) { candidates.push(bundle); break; }
     }
   }
@@ -191,9 +193,10 @@ export function reportIssue(input: LibraryState, bookingId: string, itemId: stri
   const keptItemIds = booking.bundle.itemIds.filter(id => id !== itemId);
   const candidates = state.catalog.filter(candidate => {
     if (candidate.id === itemId || candidate.condition !== 'ready' || candidate.attributes.role !== affected.attributes.role || candidate.quantity < affected.quantity) return false;
-    const testBundle = { ...booking.bundle, itemIds: [...keptItemIds, candidate.id] };
-    const testItems = testBundle.itemIds.map(id => state.catalog.find(value => value.id === id)!);
-    return isCompatibleKit(testItems, booking.bundle.project, booking.bundle.bench.outlet) && !conflictsFor(state, testBundle, undefined, booking.id).length;
+    const testItems = [...keptItemIds.map(id => state.catalog.find(value => value.id === id)!), candidate];
+    // Only the candidate needs a new item reservation; other items stay in the booking.
+    const replacementReservation = { ...booking.bundle, itemIds: [candidate.id] };
+    return isCompatibleKit(testItems, booking.bundle.project, booking.bundle.bench.outlet) && !conflictsFor(state, replacementReservation, undefined, booking.id).length;
   });
   const replacement = candidates.find(candidate => !['saw', 'drill'].includes(affected.attributes.role) || candidate.attributes.power === affected.attributes.power);
   booking.issues.push({ itemId, kind, ...(replacement ? { replacementId: replacement.id } : {}) });

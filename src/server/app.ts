@@ -215,6 +215,7 @@ export async function createApplication(options: { dataFile?: string; clock?: Cl
     res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Invalid request body.' } });
   });
   let listener: HttpServer | undefined;
+  let shutdown: Promise<void> | undefined;
   return {
     app, store,
     async listen(port = 3002) {
@@ -227,18 +228,26 @@ export async function createApplication(options: { dataFile?: string; clock?: Cl
       if (!address || typeof address === 'string') throw new Error('No HTTP address.');
       return { port: address.port, url: `http://127.0.0.1:${address.port}/mcp` };
     },
-    async close() {
-      clearInterval(sessionSweep);
-      await initialization;
-      await transaction;
-      await Promise.allSettled([...sessions.values()].map(session => session.server.close()));
-      sessions.clear();
-      if (listener) {
-        const http = listener;
-        const closing = new Promise<void>((accept, reject) => http.close(error => error ? reject(error) : accept()));
-        http.closeAllConnections();
-        await closing;
-      }
+    close() {
+      shutdown ??= (async () => {
+        clearInterval(sessionSweep);
+        await initialization;
+        await transaction;
+        await Promise.allSettled([...sessions.values()].map(session => session.server.close()));
+        sessions.clear();
+        if (listener) {
+          const http = listener;
+          if (http.listening) {
+            const closing = new Promise<void>((accept, reject) => http.close(error => error ? reject(error) : accept()));
+            http.closeAllConnections();
+            await closing;
+          }
+          // Reads can expire holds even when no tool has written state recently.
+          await mutate(() => store.save(store.snapshot()));
+          listener = undefined;
+        }
+      })().finally(() => { shutdown = undefined; });
+      return shutdown;
     },
   };
 }

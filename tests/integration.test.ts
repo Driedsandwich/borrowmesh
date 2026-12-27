@@ -211,6 +211,23 @@ describe('real MCP over Streamable HTTP', () => {
     expect(reset.state.waitlist[0].status).toBe('waiting');
   });
 
+  it('holds the advertised return deadline after another client searches a shorter window', async () => {
+    const first = await connect();
+    const second = await connect();
+    const original = (await first.call<FindResult>('find_compatible_kit', request)).bundles[0]!;
+    const shorter = (await second.call<FindResult>('find_compatible_kit', { ...request, end: '16:30' })).bundles[0]!;
+    expect(shorter.itemIds).toEqual(original.itemIds);
+    expect(shorter.bench).toEqual(original.bench);
+    expect(original.returnDeadline).toBe('2026-10-24T17:00:00.000Z');
+    expect(shorter.returnDeadline).toBe('2026-10-24T16:30:00.000Z');
+
+    const { hold } = await first.call<HoldResult>('hold_resources', { bundleId: original.id });
+    expect(hold?.bundle.returnDeadline).toBe(original.returnDeadline);
+    expect(hold?.bundle.request).toEqual(original.request);
+    const { booking } = await first.call<CommitResult>('commit_bundle', { holdId: hold!.id });
+    expect(booking?.bundle.returnDeadline).toBe(original.returnDeadline);
+  });
+
   it.each(['decline', 'cancel'] as const)('%s during elicitation books nothing on disk or in memory', async action => {
     const connection = await connect(action);
     const { hold } = await choose(connection.call);
@@ -248,6 +265,49 @@ describe('real MCP over Streamable HTTP', () => {
     expect(state.bookings).toHaveLength(0);
   });
 
+  it('does not resurrect an expired hold after a graceful server restart', async () => {
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const first = await connect();
+    const { hold } = await choose(first.call);
+
+    now += 11 * 60_000;
+    const before = (await first.call<{ state: LibraryState }>('get_library_state')).state;
+    expect(before.holds.find(entry => entry.id === hold.id)?.status).toBe('expired');
+    await first.transport.terminateSession();
+    await first.client.close();
+    const closing = app.close();
+    try {
+      await app.close();
+      const persisted = JSON.parse(await readFile(dataFile, 'utf8')) as LibraryState;
+      expect(persisted.holds.find(entry => entry.id === hold.id)?.status).toBe('expired');
+    } finally {
+      await closing;
+    }
+
+    now += 60 * 60_000;
+    app = await createApplication({ dataFile });
+    endpoint = (await app.listen(0)).url;
+    const second = await connect();
+    const after = (await second.call<{ state: LibraryState }>('get_library_state')).state;
+    expect(after.holds.find(entry => entry.id === hold.id)?.status).toBe('expired');
+    expect(after.simulatedNow).toBe(before.simulatedNow);
+  });
+
+  it('checkpoints again after reopening the same application listener', async () => {
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    await app.close();
+    const first = JSON.parse(await readFile(dataFile, 'utf8')) as LibraryState;
+
+    await app.listen(0);
+    now += 60_000;
+    await app.close();
+
+    const second = JSON.parse(await readFile(dataFile, 'utf8')) as LibraryState;
+    expect(Date.parse(second.simulatedNow) - Date.parse(first.simulatedNow)).toBe(60_000);
+  });
+
   it('persists a reported broken item truthfully when there is no compatible spare', async () => {
     const connection = await connect();
     const { hold } = await choose(connection.call);
@@ -259,6 +319,23 @@ describe('real MCP over Streamable HTTP', () => {
     expect(restored.booking.bundle.items.find(item => item.id === 'bit-3')?.condition).toBe('broken');
     const saved = JSON.parse(await readFile(dataFile, 'utf8')) as LibraryState;
     expect(saved.bookings[0].bundle.items.find(item => item.id === 'bit-3')?.condition).toBe('broken');
+  });
+
+  it('replaces newly broken clamps while keeping a previously reported broken drill', async () => {
+    const connection = await connect();
+    const { hold } = await choose(connection.call);
+    const { booking } = await connection.call<CommitResult>('commit_bundle', { holdId: hold.id });
+    const bookingId = booking!.id;
+    const drill = await connection.call<IssueResult>('report_issue', { bookingId, itemId: 'drill-corded', kind: 'broken' });
+    expect(drill.booking?.bundle.items.find(item => item.id === 'drill-corded')?.condition).toBe('broken');
+    expect(drill.replacement).toBeUndefined();
+
+    const clamps = await connection.call<IssueResult>('report_issue', { bookingId, itemId: 'clamps-standard', kind: 'broken' });
+    expect(clamps.replacement?.id, clamps.message).toBe('clamps-wide');
+    expect(clamps.booking?.bundle.itemIds).toEqual(booking!.bundle.itemIds.map(id => id === 'clamps-standard' ? 'clamps-wide' : id));
+    expect(clamps.booking?.bundle.items.find(item => item.id === 'drill-corded')?.condition).toBe('broken');
+    expect(clamps.booking?.bundle.bench).toEqual(booking!.bundle.bench);
+    expect((await connection.call<{ booking: Booking }>('get_booking', { bookingId })).booking).toEqual(clamps.booking);
   });
 
   it('revalidates after pending consent and never commits an obsolete hold after reset', async () => {

@@ -25,19 +25,19 @@ npm run demo:reset  # Restore the fictional canonical scenario
 
 `npm run dev:server` and `npm run dev:web` start the two services separately. `npm start` starts only the MCP server; `npm run preview` serves the built browser app on port 4174 after `npm run build`.
 
-The default state file is `data/library.json`, excluded from source control. Writes use a temporary file and atomic rename. Restarting the server loads that saved state. `DATA_FILE` can select another state file **inside this project**. `PORT` changes the server port, but the browser demo and recording tools use the default port 3002.
+The default state file is `data/library.json`, excluded from source control. Writes use a temporary file and atomic rename. A graceful stop (Ctrl+C or SIGTERM) saves the current simulated time and expired holds. Restarting the server loads the last saved state. `DATA_FILE` can select another state file **inside this project**. `PORT` changes the server port, but the browser demo and recording tools use the default port 3002.
 
 ## How it works
 
-1. Read the project requirements and compare complete bundles. Search checks compatible power sources, bit sizes, item availability, bench availability, and return deadlines. Ranking prefers fewer substitutions, then an earlier feasible bench, then a shorter loan.
+1. Read the project requirements and compare complete bundles. Search checks compatible power sources, bit sizes, item availability, bench availability, and return deadlines. Ranking prefers fewer substitutions, then an earlier feasible bench, then a shorter loan. Each search offer keeps its requested window and return deadline when selected.
 2. Select a bundle to hold all its items and its bench together. A hold expires after ten minutes of **simulated time**. The fictional clock ticks with elapsed real time only while the server runs and resumes from the saved simulated time after a restart. Tests can also advance it deterministically. It does not represent a live library clock.
 3. Commit the selected hold. If a substitute changes the requested setup, the MCP server requests form consent. Declining or cancelling books nothing. After acceptance the server revalidates all resources and saves the booking once, or books nothing and explains the conflict.
-4. Retrieve the saved booking after reconnecting. If an item breaks or runs late, re-plan only that affected item and retain the other resources.
+4. Retrieve the saved booking after reconnecting. If an item breaks or runs late, re-plan only that affected item and retain the other resources. An earlier unresolved issue stays recorded and can coexist with a compatible replacement for another item.
 5. Cancel to release every item and the bench together. The server attempts to serve compatible waitlisted borrowers and reports the result.
 
 The fictional waitlisted borrower Jonas joined the waitlist accepting compatible substitutions, so releasing a booking can book a complete kit for him without a new dialog.
 
-The workbench places conversation and suggested utterances on the left, with item tiles and a bench timeline on the right. Bundle cards compare complete options horizontally. Browser speech synthesis can read English responses; text input and chips remain available. Microphone input uses `SpeechRecognition` only when the browser supports it. The separate deterministic intent router has no language-model dependency.
+The workbench places conversation and suggested utterances on the left, with item tiles and a bench timeline on the right. Bundle cards compare complete options horizontally. Browser speech synthesis can read English responses; text input and chips remain available. Microphone input uses `SpeechRecognition` only when the browser supports it. The separate deterministic intent router has no language-model dependency. Use a direct request such as “Cancel my booking” or “Reset the demo” for these actions. Questions that discuss those actions and requests phrased with “if” or “unless” leave the booking and demo state alone.
 
 The collapsible Protocol inspector displays the actual JSON-RPC requests and responses, including initialization, tool discovery, tool calls, and consent elicitation. The SDK negotiates MCP protocol version **2025-11-25** with the bundled browser client. Compatibility behavior for older client versions is tested separately.
 

@@ -31,6 +31,8 @@ describe('deterministic conversation router', () => {
   it.each([
     ["I can't make it, cancel my booking", { type: 'release' }],
     ["I don't need it anymore. Release the kit", { type: 'release' }],
+    ['Please could you cancel my reservation?', { type: 'release' }],
+    ['If you can explain the bench, tell me. Cancel my reservation.', { type: 'release' }],
     ['No, book it', { type: 'commit' }],
     ["Why not? Book it", { type: 'commit' }],
     ["Don't pick the first one, choose the second one", { type: 'choose', index: 1 }],
