@@ -177,6 +177,41 @@ describe('workbench UI with deterministic domain responses (no browser)', () => 
     expect(harness.call).toHaveBeenCalledWith('find_compatible_kit', expect.objectContaining({ project: 'planter-box' }));
   });
 
+  it.each([
+    ['What happens if I cancel my booking?', 'release_bundle'],
+    ['If the bench is closed, cancel my booking', 'release_bundle'],
+    ['What happens if I reset the demo?', 'reset_demo'],
+    ['What are my options: cancel my booking or change it?', 'release_bundle'],
+  ])('keeps the saved booking after "%s"', async (utterance, tool) => {
+    await click('chip-find');
+    await click('choose-bundle-0');
+    node<HTMLButtonElement>('commit-button').click();
+    await vi.waitFor(() => expect(node('consent-dialog').hasAttribute('open')).toBe(true));
+    node<HTMLButtonElement>('consent-accept').click();
+    await settle();
+    const booked = state.bookings[0]!;
+    expect(booked.status).toBe('booked');
+
+    await send(utterance);
+
+    expect(harness.call.mock.calls.map(([name]) => name)).not.toContain(tool);
+    expect(state.bookings).toEqual([booked]);
+    expect(state.waitlist[0]?.status).toBe('waiting');
+    expect(node('booking-status').textContent).toMatch(/^Booked/);
+  });
+
+  it('does not open booking consent from a conditional reset', async () => {
+    await click('chip-find');
+    await click('choose-bundle-0');
+
+    await send('If I reset the demo, book my kit');
+
+    expect(harness.call.mock.calls.map(([name]) => name)).not.toContain('commit_bundle');
+    expect(harness.call.mock.calls.map(([name]) => name)).not.toContain('reset_demo');
+    expect(node('consent-dialog').hasAttribute('open')).toBe(false);
+    expect(node('booking-status').textContent).toMatch(/^Held/);
+  });
+
   it('clears a stale booking when the server no longer has it', async () => {
     await click('chip-find');
     await click('choose-bundle-0');

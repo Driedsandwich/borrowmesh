@@ -13,9 +13,15 @@ export type Intent =
 /** An action or report word shortly after a negation: "dont book", "do not want to cancel", "is not broken". */
 const NEGATED = /\b(?:dont|do not|not|never|wont|cant|cannot|isnt|arent|wasnt|didnt)\s+(?:\w+\s+){0,3}?(?:reset|restart|cancel|release|choose|select|hold|take|pick|book|commit|confirm|reserve|broken|broke|damaged|late|overdue)\b/;
 
-/** Drops the clauses that say what not to do, so "I can't make it, cancel my booking" still cancels. */
-function withoutNegatedClauses(input: string): string {
-  return input.split(/[,.;:!?\n]+|\bbut\b/i).filter((clause) => !NEGATED.test(words(clause))).join(' ');
+const RESET = /\b(reset|restart)\b.*\b(demo|scenario)\b/;
+const RELEASE = /\b(cancel|release)\b.*\b(booking|reservation|kit|bundle|everything)\b/;
+const REQUEST_PREFIX = /^(?:please )?(?:(?:(?:can|could|would|will) you|i want to|id like to|i would like to) )?(?:please )?/;
+const mentionsResetOrRelease = (clause: string): boolean => RESET.test(clause) || RELEASE.test(clause);
+
+function affirmativeClauses(sentence: string): string[] {
+  const clauses = sentence.split(/[,;\n]+|\bbut\b/i).map(words);
+  if (/\b(if|unless)\b/.test(words(sentence)) && clauses.some(mentionsResetOrRelease)) return [];
+  return clauses.filter((clause) => clause && !NEGATED.test(clause));
 }
 
 function words(input: string): string {
@@ -24,10 +30,14 @@ function words(input: string): string {
 
 /** A deliberately small, local router. It never sends the conversation to an AI service. */
 export function routeIntent(input: string, currentProject: ProjectIntent = 'planter-box'): Intent {
-  const text = words(withoutNegatedClauses(input));
+  const sentences = input.split(/[.!?]+/).map(affirmativeClauses);
+  const requests = sentences.flat().map(clause => clause.replace(REQUEST_PREFIX, ''));
+  if (requests.some(request => request.search(RESET) === 0)) return { type: 'reset' };
+  if (requests.some(request => request.search(RELEASE) === 0)) return { type: 'release' };
+
+  // A sentence discussing a reset or release must not fall through to another action.
+  const text = sentences.filter(clauses => !clauses.some(mentionsResetOrRelease)).flat().join(' ');
   if (!text) return { type: 'unknown' };
-  if (/\b(reset|restart)\b.*\b(demo|scenario)\b/.test(text)) return { type: 'reset' };
-  if (/\b(cancel|release)\b.*\b(booking|reservation|kit|bundle|everything)\b/.test(text)) return { type: 'release' };
   if (/\b(broken|broke|damaged|late|overdue)\b/.test(text)) {
     const target = /\bclamps?\b/.test(text) ? 'clamps' : /\bdrill\b/.test(text) ? 'drill' : /\bsaw\b/.test(text) ? 'saw' : /\b(glasses|goggles)\b/.test(text) ? 'glasses' : undefined;
     if (target) return { type: 'issue', target, kind: /\b(late|overdue)\b/.test(text) ? 'late' : 'broken' };

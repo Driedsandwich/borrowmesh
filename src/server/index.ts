@@ -12,8 +12,14 @@ try {
   async function stop() {
     if (stopping) return;
     stopping = true;
-    await application!.close();
-    process.exit(0);
+    try {
+      await application!.close();
+      process.exit(0);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error.';
+      console.error(`BorrowMesh could not finish shutdown: ${message.replace(/[\r\n]+/g, ' ')}`);
+      process.exitCode = 1;
+    }
   }
   process.on('SIGTERM', () => void stop());
   process.on('SIGINT', () => void stop());
