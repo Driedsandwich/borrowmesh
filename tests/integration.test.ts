@@ -308,6 +308,32 @@ describe('real MCP over Streamable HTTP', () => {
     expect(Date.parse(second.simulatedNow) - Date.parse(first.simulatedNow)).toBe(60_000);
   });
 
+  it('can stop a listener reopened while the previous listener is closing', async () => {
+    const application = await createApplication({ dataFile: `data/tests/http-reopen-${randomUUID()}.json` });
+    const listeners = vi.spyOn(application.app, 'listen');
+    try {
+      await application.listen(0);
+      const closing = application.close();
+      const [reopened] = await Promise.all([application.listen(0), closing]);
+      const health = new URL('/health', reopened.url);
+      const live = await fetch(health);
+      expect(live.status).toBe(200);
+      await live.text();
+
+      await application.close();
+
+      await expect(fetch(health)).rejects.toMatchObject({ cause: { code: 'ECONNREFUSED' } });
+    } finally {
+      for (const { value: listener } of listeners.mock.results) {
+        if (listener.listening) {
+          const closed = new Promise<void>(resolve => listener.close(() => resolve()));
+          listener.closeAllConnections();
+          await closed;
+        }
+      }
+    }
+  });
+
   it('persists a reported broken item truthfully when there is no compatible spare', async () => {
     const connection = await connect();
     const { hold } = await choose(connection.call);
