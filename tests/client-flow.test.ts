@@ -41,6 +41,14 @@ async function send(text: string): Promise<void> {
   node<HTMLButtonElement>('send-button').click();
   await settle();
 }
+async function bookFirstKit(): Promise<void> {
+  await click('chip-find');
+  await click('choose-bundle-0');
+  node<HTMLButtonElement>('commit-button').click();
+  await vi.waitFor(() => expect(node('consent-dialog').hasAttribute('open')).toBe(true));
+  await click('consent-accept');
+  expect(node('booking-status').textContent).toMatch(/^Booked/);
+}
 async function mount(): Promise<void> {
   document.body.innerHTML = '<div id="app"></div>';
   await import('../src/client/main.js');
@@ -209,6 +217,57 @@ describe('workbench UI with deterministic domain responses (no browser)', () => 
     expect(harness.call.mock.calls.map(([name]) => name)).not.toContain('commit_bundle');
     expect(harness.call.mock.calls.map(([name]) => name)).not.toContain('reset_demo');
     expect(node('consent-dialog').hasAttribute('open')).toBe(false);
+    expect(node('booking-status').textContent).toMatch(/^Held/);
+  });
+
+  it.each([
+    'Please go ahead and cancel my booking',
+    'Okay: cancel my booking',
+    'Could you cancel, please, my booking?',
+    'Do not reset the demo: cancel my booking',
+  ])('releases the booking when asked "%s"', async utterance => {
+    await bookFirstKit();
+    await send(utterance);
+
+    expect(state.bookings.find(booking => booking.borrowerId === 'priya')?.status).toBe('cancelled');
+    expect(state.waitlist[0]?.status).toBe('served');
+    expect(node('booking-status').textContent).toMatch(/^Released/);
+  });
+
+  it('resets the demo on an explicit request with a polite modifier', async () => {
+    await bookFirstKit();
+    await send('Could you just reset the demo?');
+
+    expect(state.bookings).toEqual([]);
+    expect(node('booking-status').textContent).toBe('Ready to plan');
+  });
+
+  it('retrieves the booking after a colon following a negated action', async () => {
+    await bookFirstKit();
+    await send('Don’t cancel my booking: show my reservation.');
+
+    expect(harness.call).toHaveBeenLastCalledWith('get_booking', { bookingId: 'mine' });
+    expect(state.bookings[0]?.status).toBe('booked');
+  });
+
+  it('reports the clamps after a colon following a negated issue', async () => {
+    await bookFirstKit();
+    await send('The drill is not broken: the clamps are late.');
+
+    expect(state.bookings[0]?.issues).toEqual([
+      { itemId: 'clamps-standard', kind: 'late', replacementId: 'clamps-wide' },
+    ]);
+  });
+
+  it('keeps a hold when a conditional cancellation question splits its clauses', async () => {
+    await click('chip-find');
+    await click('choose-bundle-1');
+    expect(state.holds[0]?.bundle.requiresConsent).toBe(false);
+
+    await send('If I cancel, do I have to book the kit again?');
+
+    expect(state.bookings).toEqual([]);
+    expect(state.holds[0]?.status).toBe('active');
     expect(node('booking-status').textContent).toMatch(/^Held/);
   });
 

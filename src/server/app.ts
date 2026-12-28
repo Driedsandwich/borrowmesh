@@ -244,7 +244,7 @@ export async function createApplication(options: { dataFile?: string; clock?: Cl
           }
           // Reads can expire holds even when no tool has written state recently.
           await mutate(() => store.save(store.snapshot()));
-          listener = undefined;
+          if (listener === http) listener = undefined;
         }
       })().finally(() => { shutdown = undefined; });
       return shutdown;

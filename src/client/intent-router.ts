@@ -15,13 +15,29 @@ const NEGATED = /\b(?:dont|do not|not|never|wont|cant|cannot|isnt|arent|wasnt|di
 
 const RESET = /\b(reset|restart)\b.*\b(demo|scenario)\b/;
 const RELEASE = /\b(cancel|release)\b.*\b(booking|reservation|kit|bundle|everything)\b/;
-const REQUEST_PREFIX = /^(?:please )?(?:(?:(?:can|could|would|will) you|i want to|id like to|i would like to) )?(?:please )?/;
-const mentionsResetOrRelease = (clause: string): boolean => RESET.test(clause) || RELEASE.test(clause);
+const REQUEST_PREFIX = /^(?:ok(?:ay)? )?(?:please )?(?:(?:(?:can|could|would|will) you|i want to|id like to|i would like to) )?(?:please )?(?:just |go ahead and )?/;
+const mentionsResetOrRelease = (text: string): boolean => RESET.test(text) || RELEASE.test(text);
+const isAffirmative = (clause: string): boolean => !!clause && !NEGATED.test(clause);
 
-function affirmativeClauses(sentence: string): string[] {
-  const clauses = sentence.split(/[,;\n]+|\bbut\b/i).map(words);
-  if (/\b(if|unless)\b/.test(words(sentence)) && clauses.some(mentionsResetOrRelease)) return [];
-  return clauses.filter((clause) => clause && !NEGATED.test(clause));
+function affirmativeClauses(sentence: string) {
+  const text = words(sentence);
+  if (/\b(if|unless)\b/.test(text) && mentionsResetOrRelease(text)) return { requests: [], remaining: [] };
+
+  const clauses = sentence.replace(/,\s*please\s*,/gi, ' please ').split(/[,;\n]+|\bbut\b/i);
+  const requests = clauses.map(clause => {
+    const colon = clause.indexOf(':');
+    if (colon !== -1) {
+      const lead = words(clause.slice(0, colon)).replace(REQUEST_PREFIX, '');
+      // A colon after an explicit negative instruction can introduce a separate request.
+      if (/^(?:dont|do not|never)\b/.test(lead) && NEGATED.test(lead)) return words(clause.slice(colon + 1));
+    }
+    return words(clause);
+  }).filter(isAffirmative);
+  // A sentence discussing a reset or release must not fall through to another action.
+  const remaining = requests.some(mentionsResetOrRelease)
+    ? []
+    : clauses.flatMap(clause => clause.split(':')).map(words).filter(isAffirmative);
+  return { requests, remaining };
 }
 
 function words(input: string): string {
@@ -31,12 +47,11 @@ function words(input: string): string {
 /** A deliberately small, local router. It never sends the conversation to an AI service. */
 export function routeIntent(input: string, currentProject: ProjectIntent = 'planter-box'): Intent {
   const sentences = input.split(/[.!?]+/).map(affirmativeClauses);
-  const requests = sentences.flat().map(clause => clause.replace(REQUEST_PREFIX, ''));
+  const requests = sentences.flatMap(sentence => sentence.requests).map(clause => clause.replace(REQUEST_PREFIX, ''));
   if (requests.some(request => request.search(RESET) === 0)) return { type: 'reset' };
   if (requests.some(request => request.search(RELEASE) === 0)) return { type: 'release' };
 
-  // A sentence discussing a reset or release must not fall through to another action.
-  const text = sentences.filter(clauses => !clauses.some(mentionsResetOrRelease)).flat().join(' ');
+  const text = sentences.flatMap(sentence => sentence.remaining).join(' ');
   if (!text) return { type: 'unknown' };
   if (/\b(broken|broke|damaged|late|overdue)\b/.test(text)) {
     const target = /\bclamps?\b/.test(text) ? 'clamps' : /\bdrill\b/.test(text) ? 'drill' : /\bsaw\b/.test(text) ? 'saw' : /\b(glasses|goggles)\b/.test(text) ? 'glasses' : undefined;
