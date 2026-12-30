@@ -271,6 +271,22 @@ describe('workbench UI with deterministic domain responses (no browser)', () => 
     expect(node('booking-status').textContent).toMatch(/^Held/);
   });
 
+  it.each([
+    'Okay: cancel my booking or keep it?',
+    'Can you cancel my booking now? Or should I wait?',
+    'Reset the demo or keep my booking?',
+  ])('keeps the booking while the borrower weighs an alternative: %s', async utterance => {
+    await bookFirstKit();
+    const booked = structuredClone(state.bookings);
+    harness.call.mockClear();
+
+    await send(utterance);
+
+    expect(state.bookings).toEqual(booked);
+    expect(state.waitlist[0]?.status).toBe('waiting');
+    expect(harness.call).not.toHaveBeenCalled();
+  });
+
   it('clears a stale booking when the server no longer has it', async () => {
     await click('chip-find');
     await click('choose-bundle-0');
