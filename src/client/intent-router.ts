@@ -15,6 +15,7 @@ const NEGATED = /\b(?:dont|do not|not|never|wont|cant|cannot|isnt|arent|wasnt|di
 
 const RESET = /\b(reset|restart)\b.*\b(demo|scenario)\b/;
 const RELEASE = /\b(cancel|release)\b.*\b(booking|reservation|kit|bundle|everything)\b/;
+const WEIGHED_CHANGE = /\b(?:cancel|release|reset|restart)\b[^.!?;:\n]*?\??\s*\bor\s+(?:(?:should|can|could) (?:i|we|you) )?(?:keep|leave|wait|postpone|hold|let me hold)\b/i;
 const REQUEST_PREFIX = /^(?:ok(?:ay)? )?(?:please )?(?:(?:(?:can|could|would|will) you|i want to|id like to|i would like to) )?(?:please )?(?:just |go ahead and )?/;
 const mentionsResetOrRelease = (text: string): boolean => RESET.test(text) || RELEASE.test(text);
 const isAffirmative = (clause: string): boolean => !!clause && !NEGATED.test(clause);
@@ -46,7 +47,10 @@ function words(input: string): string {
 
 /** A deliberately small, local router. It never sends the conversation to an AI service. */
 export function routeIntent(input: string, currentProject: ProjectIntent = 'planter-box'): Intent {
-  const sentences = input.split(/[.!?]+/).map(affirmativeClauses);
+  const sentences = input.split(/(?:[.!]|\?(?!\s*or\b))+/i)
+    .filter(sentence => !WEIGHED_CHANGE.test(sentence))
+    .flatMap(sentence => sentence.split(/\?+/))
+    .map(affirmativeClauses);
   const requests = sentences.flatMap(sentence => sentence.requests).map(clause => clause.replace(REQUEST_PREFIX, ''));
   if (requests.some(request => request.search(RESET) === 0)) return { type: 'reset' };
   if (requests.some(request => request.search(RELEASE) === 0)) return { type: 'release' };
