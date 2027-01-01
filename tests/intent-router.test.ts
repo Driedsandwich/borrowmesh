@@ -38,6 +38,11 @@ describe('deterministic conversation router', () => {
     ["Don't pick the first one, choose the second one", { type: 'choose', index: 1 }],
     ["The drill does not work, it's broken", { type: 'issue', target: 'drill', kind: 'broken' }],
     ["I don't know what I booked, show my booking", { type: 'booking' }],
+    ["Don't do this: book the kit", { type: 'unknown' }],
+    ["Please do not take this action:\nrelease the kit", { type: 'unknown' }],
+    ['Never do the following: book the kit, release the kit', { type: 'unknown' }],
+    ["Don't do this: book the kit, but show my booking", { type: 'booking' }],
+    ["Don't release it: book the kit", { type: 'commit' }],
     ["I don't have tools, what do I need for my planter box?", { type: 'requirements', project: 'planter-box' }],
   ])('still acts on the part that is not negated: %s', (text, intent) => expect(routeIntent(String(text))).toEqual(intent));
 });

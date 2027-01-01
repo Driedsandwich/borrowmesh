@@ -17,6 +17,8 @@ const RESET = /\b(reset|restart)\b.*\b(demo|scenario)\b/;
 const RELEASE = /\b(cancel|release)\b.*\b(booking|reservation|kit|bundle|everything)\b/;
 const WEIGHED_CHANGE = /\b(?:cancel|release|reset|restart)\b[^.!?;:\n]*?\??\s*\bor\s+(?:(?:should|can|could) (?:i|we|you) )?(?:keep|leave|wait|postpone|hold|let me hold)\b/i;
 const REQUEST_PREFIX = /^(?:ok(?:ay)? )?(?:please )?(?:(?:(?:can|could|would|will) you|i want to|id like to|i would like to) )?(?:please )?(?:just |go ahead and )?/;
+/** "Don't do this: book the kit": what follows the colon is the thing not to do, up to a "but". */
+const FORBIDDEN_LIST = /\b(?:don['’]?t|do not|never)(?:[^:,;]*\b(?:do|take|perform|run|try|want)\b[^:,;]*\b(?:this|that|these|those|following|actions?|things?))?\s*:[\s\S]*$/i;
 const mentionsResetOrRelease = (text: string): boolean => RESET.test(text) || RELEASE.test(text);
 const isAffirmative = (clause: string): boolean => !!clause && !NEGATED.test(clause);
 
@@ -24,7 +26,8 @@ function affirmativeClauses(sentence: string) {
   const text = words(sentence);
   if (/\b(if|unless)\b/.test(text) && mentionsResetOrRelease(text)) return { requests: [], remaining: [] };
 
-  const clauses = sentence.replace(/,\s*please\s*,/gi, ' please ').split(/[,;\n]+|\bbut\b/i);
+  const clauses = sentence.replace(/,\s*please\s*,/gi, ' please ').split(/\bbut\b/i)
+    .flatMap(part => part.replace(FORBIDDEN_LIST, '').split(/[,;\n]+/));
   const requests = clauses.map(clause => {
     const colon = clause.indexOf(':');
     if (colon !== -1) {
